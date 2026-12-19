@@ -2,14 +2,14 @@ Watch a recording from KubeCon Japan that explains this plugin: https://youtu.be
 
 ## rollouts-plugin-metric-ai
 
-This project features an Argo Rollouts metric provider plugin written in Go. It delegates canary analysis to an external analysis AI agent over HTTP, which fetches stable and canary pod metrics and telemetry and then decides whether a release is healthy or not. It then returns the result to the plugin which will abort the rollout in case of a failed analysis.  In that case, the analysis agent also asynchronously delegates to a remediation agent that will attempt to fix the code and create GitHub issues/PRs when configured. [kdubois/kubernetes-aiops-agent](https://github.com/kdubois/kubernetes-aiops-agent) is the reference implementation of this agentic analysis and remediation system, but any service that implements the same HTTP contract can serve as the analysis agent.
+This project features an Argo Rollouts metric provider plugin written in Go. It delegates canary analysis to an external analysis AI agent over HTTP, which fetches stable and canary pod metrics and telemetry and then decides whether a release is healthy or not. It then returns the result to the plugin which will abort the rollout in case of a failed analysis.  In that case, the analysis agent also asynchronously delegates to a remediation agent that will attempt to fix the code and create GitHub issues/PRs when configured. [cloud-native-dark-factory/kubernetes-aiops-agent](https://github.com/cloud-native-dark-factory/kubernetes-aiops-agent) is the reference implementation of this agentic analysis and remediation system, but any service that implements the same HTTP contract can serve as the analysis agent.
 
 ## Quick Links
 
-- **Kubernetes Agent**: [kdubois/kubernetes-aiops-agent](https://github.com/kdubois/kubernetes-aiops-agent)
-- **Remediation Agent**: [kdubois/remediation-agent](https://github.com/kdubois/remediation-agent) — sandboxed coding agent that produces the PRs and issues
-- **Demo Application**: [kdubois/argo-rollouts-aiops-dashboard](https://github.com/kdubois/argo-rollouts-aiops-dashboard)
-- **End-to-end example deployment of all components (ArgoCD, Argo Rollouts, this plugin, the kubernetes-aiops-agent and sample apps)**: https://github.com/kdubois/progressive-delivery
+- **Kubernetes Agent**: [cloud-native-dark-factory/kubernetes-aiops-agent](https://github.com/cloud-native-dark-factory/kubernetes-aiops-agent)
+- **Remediation Agent**: [cloud-native-dark-factory/sandbox-coding-agent](https://github.com/cloud-native-dark-factory/sandbox-coding-agent) — sandboxed coding agent that produces verified PRs and issues
+- **Demo Application**: [cloud-native-dark-factory/dark-factory-dashboard](https://github.com/cloud-native-dark-factory/dark-factory-dashboard)
+- **End-to-end GitOps deployment (OpenShift 4.22, Argo CD, Argo Rollouts, Gateway API, Ollaya, CI, and demo app)**: [cloud-native-dark-factory/dark-factory-gitops](https://github.com/cloud-native-dark-factory/dark-factory-gitops)
 
 ## Overview
 
@@ -91,42 +91,38 @@ No LLM configuration needed in the plugin. The agent handles its own model confi
 ### Architecture
 
 ```mermaid
+%%{init: {'look':'handDrawn','theme':'neutral'}}%%
 sequenceDiagram
-    box rgb(175, 202, 232) Argo Rollouts
-        participant AC as Controller
-    end
-    box rgb(152, 213, 151) Plugin
-        participant P as Plugin
-    end
-    box rgb(200, 184, 238) Kubernetes Agents
-        participant KA as Agent
-        participant DA as Diagnostic Agent
-        participant MA as Metrics Agent
-        participant AA as Analysis Agent
-        participant RA as Remediation Agent
-    end
-    box rgb(220, 246, 184) GitHub
-        participant GH as GitHub
-    end
+    autonumber
+    participant AC as Rollout controller
+    participant P as metric-ai plugin
+    participant KA as kubernetes-agent
+    participant K8S as K8s API + Thanos
+    participant LLM as Analysis LLM
+    participant O as Ollaya /v1/systemone
+    participant RA as sandbox-coding-agent (A2A)
+    participant GH as GitHub
 
     AC->>P: AnalysisRun
-    P->>KA: HTTP POST /analyze
-    par Collect diagnostics
-        KA->>DA: Fetch logs & pod details
-        DA-->>KA: logs & pod details
-    and Collect metrics
-        KA->>MA: Fetch metrics
-        MA-->>KA: metrics
+    P->>KA: HTTP POST /analyze (selectors, repoUrl)
+    par Parallel non-AI gather
+        KA->>K8S: Pod logs, events, /q/metrics, Rollout status
+        KA->>K8S: Thanos PromQL business conversion metrics
     end
-    KA->>AA: Analyze logs, pod details & metrics
-    AA-->>KA: Root cause identification
-    KA-->>P: Return decision (promote/rollback)
-    P-->>AC: Promote or abort canary
-    KA-)RA: Ask for remediation (if needed)
-    alt Operational issue
-        RA-)GH: Create GitHub Issue
-    else Coding issue
-        RA-)GH: Create GitHub PR
+    K8S-->>KA: Combined diagnosticData
+    KA->>LLM: AnalysisAgent (one pass)
+    LLM-->>KA: AnalysisResult
+    KA->>O: 3 parallel atomic decision-model questions
+    O-->>KA: Calibrated probabilities + failure_mode
+    KA-->>P: 200 JSON (promote, confidence, action)
+    P-->>AC: Promote, pause, or abort canary
+    opt Rollback + repoUrl set (async)
+        KA-)RA: A2A RemediationRequest
+        alt Code bug or business regression
+            RA-)GH: Run sandbox tests and open PR
+        else Operational or ambiguous failure
+            RA-)GH: Open GitHub triage issue
+        end
     end
 ```
 
