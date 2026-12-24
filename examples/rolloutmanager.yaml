@@ -10,19 +10,15 @@ spec:
       - name: argoproj-labs/metric-ai
         # Use the GitHub release URL for production deployments
         location: https://github.com/argoproj-labs/rollouts-plugin-metric-ai/releases/download/v1.9.0/rollouts-plugin-metric-ai-linux-amd64
-        # Or use a container image
-        # location: ghcr.io/argoproj-labs/rollouts-plugin-metric-ai:v1.9.0
-        
-        # For local development, you can use a file path:
-        # location: file://./rollouts-plugin-metric-ai/bin/metric-ai
-        
-        # Optional: Configure plugin-specific settings
-        # args:
-        #   - --log-level=debug
-  
-  # Optional: Additional RolloutManager configuration
+
+        # For local development, build a controller image with the Dockerfile
+        # (make docker-build), which copies the binary to this path:
+        # location: file:///home/argo-rollouts/rollouts-plugin-metric-ai
+
+  # Optional: set the plugin log level (the plugin reads LOG_LEVEL from the
+  # controller environment)
   # env:
-  #   - name: PLUGIN_LOG_LEVEL
+  #   - name: LOG_LEVEL
   #     value: debug
   
   # Optional: Resource limits for the controller

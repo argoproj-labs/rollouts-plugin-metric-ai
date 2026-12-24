@@ -38,7 +38,7 @@ Replace `v1.9.2` with the desired release version. See [releases](https://github
 
 ### Option 2: ConfigMap
 
-For manual installation without RolloutManager, build the go app and then reference it:
+For manual installation without RolloutManager, build a controller image that contains the plugin with the `Dockerfile` (`make docker-build`). It copies the plugin binary to `/home/argo-rollouts/rollouts-plugin-metric-ai`, so reference that path:
 
 ```yaml
 apiVersion: v1
@@ -48,8 +48,10 @@ metadata:
 data:
   metricProviderPlugins: |-
     - name: "argoproj-labs/metric-ai"
-      location: "file://./rollouts-plugin-metric-ai/bin/metric-ai"
+      location: "file:///home/argo-rollouts/rollouts-plugin-metric-ai"
 ```
+
+A `file://` location is read from the controller container's filesystem. The release URL from Option 1 also works here if you use the stock controller image.
 
 ## Configuration
 
@@ -189,8 +191,8 @@ No fallback mode exists.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `agentUrl` | string | **Yes** | Analysis agent URL (e.g., `http://kubernetes-agent:8080`) |
-| `stableLabel` | string | Yes | Label selector for stable pods (e.g., `role=stable`) |
-| `canaryLabel` | string | Yes | Label selector for canary pods (e.g., `role=canary`) |
+| `stableLabel` | string | No | Label selector for stable pods (default `role=stable`) |
+| `canaryLabel` | string | No | Label selector for canary pods (default `role=canary`) |
 | `githubUrl` | string | No | Repository URL forwarded to the analysis agent, which passes it to the remediation agent |
 | `baseBranch` | string | No | Git base branch the remediation agent works from |
 | `extraPrompt` | string | No | Additional context for AI analysis |
