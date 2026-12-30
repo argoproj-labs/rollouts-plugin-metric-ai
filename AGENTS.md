@@ -66,7 +66,7 @@ If instead you bake the plugin binary into a custom controller image using the `
 
 1. Parses the `AnalysisRun` metric config (`agentUrl`, `stableLabel`, `canaryLabel`, `extraPrompt`, `githubUrl`, `baseBranch`, `pauseOnUncertainty`, `uncertaintyThreshold`).
 2. Calls `analyzeWithKubernetesAgent()`, which POSTs to the agent's `/analyze` endpoint. The agent fetches pod logs itself; the plugin passes only the pod selectors.
-3. Returns a `Measurement` with `Phase: Successful` (promote) or `Phase: Failed` (rollback). A promote that the agent's grader disputes beyond its margin and that trips the uncertainty gate returns `pausedRollout` in the measurement metadata instead — the rollout holds for human review until `oc argo rollouts promote`.
+3. Returns a `Measurement` with `Phase: Successful` (promote) or `Phase: Failed` (rollback). When the metric sets a `successCondition` or `failureCondition`, the phase comes from evaluating it against the result (the confidence from 0.0 to 1.0 on a promote, 0 on a rollback). A promote that the agent's grader disputes beyond its margin and that trips the uncertainty gate returns `pausedRollout` in the measurement metadata instead — the rollout holds for human review until `oc argo rollouts promote`.
 
 ## AnalysisTemplate Configuration
 

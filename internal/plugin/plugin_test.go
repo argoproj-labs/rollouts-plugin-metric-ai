@@ -128,6 +128,91 @@ func TestRun_UncertaintyGatePassthrough(t *testing.T) {
 	}
 }
 
+func TestRun_EvaluatesMetricConditions(t *testing.T) {
+	tests := []struct {
+		name             string
+		successCondition string
+		failureCondition string
+		result           AIAnalysisResult
+		wantPhase        v1alpha1.AnalysisPhase
+	}{
+		{
+			name:             "promote above the success threshold",
+			successCondition: "result > 0.90",
+			result:           AIAnalysisResult{Promote: true, Confidence: 95},
+			wantPhase:        v1alpha1.AnalysisPhaseSuccessful,
+		},
+		{
+			name:             "promote below the success threshold",
+			successCondition: "result > 0.90",
+			result:           AIAnalysisResult{Promote: true, Confidence: 40},
+			wantPhase:        v1alpha1.AnalysisPhaseFailed,
+		},
+		{
+			name:             "rollback with a success condition",
+			successCondition: "result > 0.50",
+			result:           AIAnalysisResult{Promote: false, Confidence: 90},
+			wantPhase:        v1alpha1.AnalysisPhaseFailed,
+		},
+		{
+			name:             "failure condition only",
+			failureCondition: "result < 0.50",
+			result:           AIAnalysisResult{Promote: true, Confidence: 30},
+			wantPhase:        v1alpha1.AnalysisPhaseFailed,
+		},
+		{
+			name:             "neither condition matches",
+			successCondition: "result > 0.90",
+			failureCondition: "result < 0.50",
+			result:           AIAnalysisResult{Promote: true, Confidence: 70},
+			wantPhase:        v1alpha1.AnalysisPhaseInconclusive,
+		},
+		{
+			name:             "uncertainty gate paused the rollout",
+			successCondition: "result > 0.90",
+			result:           AIAnalysisResult{Promote: true, Confidence: 40, PausedRollout: "quarkus-demo"},
+			wantPhase:        v1alpha1.AnalysisPhaseSuccessful,
+		},
+		{
+			name:             "invalid condition",
+			successCondition: "result >",
+			result:           AIAnalysisResult{Promote: true, Confidence: 95},
+			wantPhase:        v1alpha1.AnalysisPhaseError,
+		},
+	}
+
+	b, _ := json.Marshal(aiConfig{AgentURL: "http://localhost:8080"})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &RpcPlugin{}
+			analysisRun := &v1alpha1.AnalysisRun{}
+			analysisRun.Name = "test-analysis"
+			analysisRun.Namespace = "default"
+			metric := v1alpha1.Metric{
+				Name:             "ai-test",
+				SuccessCondition: tt.successCondition,
+				FailureCondition: tt.failureCondition,
+				Provider: v1alpha1.MetricProvider{
+					Plugin: map[string]json.RawMessage{
+						"argoproj-labs/metric-ai": b,
+					},
+				},
+			}
+
+			old := analyzeWithAgent
+			analyzeWithAgent = func(namespace, rolloutName, stableSelector, canarySelector, agentURL, extraPrompt, githubUrl, baseBranch string, pauseOnUncertainty bool, uncertaintyThreshold int) (string, AIAnalysisResult, error) {
+				return "{}", tt.result, nil
+			}
+			t.Cleanup(func() { analyzeWithAgent = old })
+
+			measurement := p.Run(analysisRun, metric)
+			if measurement.Phase != tt.wantPhase {
+				t.Fatalf("expected %s, got %s with message: %s", tt.wantPhase, measurement.Phase, measurement.Message)
+			}
+		})
+	}
+}
+
 func TestGetMetadata(t *testing.T) {
 	p := &RpcPlugin{}
 
