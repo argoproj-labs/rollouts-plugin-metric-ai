@@ -6,6 +6,7 @@ import (
 	"net/rpc"
 
 	v1alpha1 "github.com/argoproj/argo-rollouts/pkg/apis/rollouts/v1alpha1"
+	"github.com/argoproj/argo-rollouts/utils/evaluate"
 	"github.com/argoproj/argo-rollouts/utils/plugin/types"
 	pluginTypes "github.com/argoproj/argo-rollouts/utils/plugin/types"
 	goPlugin "github.com/hashicorp/go-plugin"
@@ -145,10 +146,13 @@ func (p *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 		log.WithField("pausedRollout", result.PausedRollout).Info("Rollout paused for human review by the uncertainty gate")
 	}
 
+	// The result is the confidence as a decimal value (0.0 to 1.0) when the
+	// agent recommends promotion, and 0 when it does not
+	value := 0.0
 	if result.Promote {
 		// Success: canary is good
-		// Use confidence as a decimal value (0.0 to 1.0)
-		newMeasurement.Value = fmt.Sprintf("%.2f", float64(result.Confidence)/100.0)
+		value = float64(result.Confidence) / 100.0
+		newMeasurement.Value = fmt.Sprintf("%.2f", value)
 		newMeasurement.Phase = v1alpha1.AnalysisPhaseSuccessful
 		log.Info("Canary promotion recommended by agent analysis")
 	} else {
@@ -156,6 +160,17 @@ func (p *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 		newMeasurement.Value = "0"
 		newMeasurement.Phase = v1alpha1.AnalysisPhaseFailed
 		log.Info("Canary promotion not recommended - kubernetes-agent can create GitHub issues/PRs via its tools")
+	}
+
+	// Apply the metric's successCondition and failureCondition to the result.
+	// A rollout paused by the uncertainty gate is left to the human reviewer.
+	hasConditions := metric.SuccessCondition != "" || metric.FailureCondition != ""
+	if hasConditions && result.PausedRollout == "" {
+		phase, err := evaluate.EvaluateResult(value, metric, p.LogCtx)
+		if err != nil {
+			return markMeasurementError(newMeasurement, err)
+		}
+		newMeasurement.Phase = phase
 	}
 
 	finishedTime := metav1.Now()

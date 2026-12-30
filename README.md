@@ -199,6 +199,10 @@ No fallback mode exists.
 
 Namespace is auto-detected from AnalysisRun.
 
+### Measurement Result
+
+The measurement `result` is the agent's confidence as a value from 0.0 to 1.0 when it recommends promotion, and `0` when it recommends a rollback. Without a `successCondition` or `failureCondition` on the metric, the measurement is Successful when the agent promotes and Failed when it does not. When the metric sets a condition, Argo Rollouts' usual rules apply: for example, `successCondition: result > 0.90` fails a promote with a confidence of 90 or less. When the uncertainty gate pauses the rollout (`pausedRollout` in the measurement metadata), the conditions are not applied and the measurement stays Successful, so the rollout waits for a human.
+
 ### Environment Variables
 
 | Variable | Required | Description |
